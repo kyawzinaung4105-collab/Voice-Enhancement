@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { Pause, Play } from 'lucide-react'
 
 interface Props {
   audioBuffer: AudioBuffer
@@ -8,9 +9,9 @@ interface Props {
 
 function formatTime(seconds: number): string {
   if (!isFinite(seconds) || seconds < 0) seconds = 0
-  const m = Math.floor(seconds / 60)
-  const s = Math.floor(seconds % 60)
-  return `${m}:${String(s).padStart(2, '0')}`
+  const minutes = Math.floor(seconds / 60)
+  const remaining = Math.floor(seconds % 60)
+  return `${minutes}:${String(remaining).padStart(2, '0')}`
 }
 
 export default function AudioPlayer({ audioBuffer, peaks, muted = false }: Props) {
@@ -22,14 +23,11 @@ export default function AudioPlayer({ audioBuffer, peaks, muted = false }: Props
   const [duration, setDuration] = useState(0)
 
   useEffect(() => {
-    const blob = audioBufferToWavBlob(audioBuffer)
-    const objectUrl = URL.createObjectURL(blob)
+    const objectUrl = URL.createObjectURL(audioBufferToWavBlob(audioBuffer))
     setUrl(objectUrl)
     setPlaying(false)
     setTime(0)
-    return () => {
-      URL.revokeObjectURL(objectUrl)
-    }
+    return () => URL.revokeObjectURL(objectUrl)
   }, [audioBuffer])
 
   useEffect(() => {
@@ -50,90 +48,84 @@ export default function AudioPlayer({ audioBuffer, peaks, muted = false }: Props
     return () => window.removeEventListener('resize', resize)
   }, [peaks, time, duration])
 
-  function draw(canvas: HTMLCanvasElement, peakData: Float32Array, progress: number, dur: number) {
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    const w = canvas.width
-    const h = canvas.height
-    ctx.clearRect(0, 0, w, h)
-    const playedRatio = dur > 0 ? progress / dur : 0
-    const bars = peakData.length
-    const barW = w / bars
-    for (let i = 0; i < bars; i++) {
-      const p = Math.max(2, peakData[i] * h * 0.92)
-      const x = i * barW
-      ctx.fillStyle = i / bars <= playedRatio ? '#059669' : '#d1d5db'
-      ctx.fillRect(x, (h - p) / 2, Math.max(1, barW * 0.8), p)
+  function draw(canvas: HTMLCanvasElement, peakData: Float32Array, currentTime: number, totalDuration: number) {
+    const context = canvas.getContext('2d')
+    if (!context) return
+    const width = canvas.width
+    const height = canvas.height
+    context.clearRect(0, 0, width, height)
+    const playedRatio = totalDuration > 0 ? currentTime / totalDuration : 0
+    const barWidth = width / peakData.length
+    for (let index = 0; index < peakData.length; index++) {
+      const amplitude = Math.max(2, peakData[index] * height * 0.9)
+      const x = index * barWidth
+      context.fillStyle = index / peakData.length <= playedRatio ? '#087c68' : '#cbd8d0'
+      context.fillRect(x, (height - amplitude) / 2, Math.max(1, barWidth * 0.72), amplitude)
     }
   }
 
-  const seek = (e: React.MouseEvent<HTMLDivElement>) => {
+  const seek = (event: MouseEvent<HTMLDivElement>) => {
     const audio = audioRef.current
     if (!audio || duration <= 0) return
-    const rect = e.currentTarget.getBoundingClientRect()
-    const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))
+    const rect = event.currentTarget.getBoundingClientRect()
+    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
     audio.currentTime = ratio * duration
+    setTime(audio.currentTime)
+  }
+
+  const seekByKeyboard = (event: KeyboardEvent<HTMLDivElement>) => {
+    const audio = audioRef.current
+    if (!audio || duration <= 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+    event.preventDefault()
+    if (event.key === 'ArrowLeft') audio.currentTime = Math.max(0, audio.currentTime - 5)
+    if (event.key === 'ArrowRight') audio.currentTime = Math.min(duration, audio.currentTime + 5)
+    if (event.key === 'Home') audio.currentTime = 0
+    if (event.key === 'End') audio.currentTime = duration
     setTime(audio.currentTime)
   }
 
   const toggle = () => {
     const audio = audioRef.current
     if (!audio) return
-    if (audio.paused) {
-      audio.play()
-    } else {
-      audio.pause()
-    }
+    if (audio.paused) void audio.play()
+    else audio.pause()
   }
 
+  const totalDuration = duration || audioBuffer.duration
+
   return (
-    <div className="w-full">
+    <div className="audio-player">
       <audio
         ref={audioRef}
+        className="audio-element"
         src={url ?? undefined}
         muted={muted}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
-        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || audioBuffer.duration)}
-        onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+        onLoadedMetadata={(event) => setDuration(event.currentTarget.duration || audioBuffer.duration)}
+        onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
       />
-      <div className="flex items-center gap-4">
-        <button
-          onClick={toggle}
-          disabled={!url}
-          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white shadow-sm transition hover:bg-emerald-500 active:scale-95 disabled:opacity-40"
-          aria-label={playing ? 'Pause' : 'Play'}
-        >
-          {playing ? <PauseIcon /> : <PlayIcon />}
+      <div className="player-controls">
+        <button className="play-button" type="button" onClick={toggle} disabled={!url} aria-label={playing ? 'ခဏရပ်ရန်' : 'ဖွင့်ရန်'}>
+          {playing ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}
         </button>
         <div
-          className="relative h-16 flex-1 cursor-pointer select-none overflow-hidden rounded-xl bg-gray-100 px-0"
+          className="waveform-container"
           onClick={seek}
+          onKeyDown={seekByKeyboard}
+          role="slider"
+          tabIndex={0}
+          aria-label="အသံဖွင့်နေရာ ရွေးချယ်ရန်"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(totalDuration)}
+          aria-valuenow={Math.round(time)}
         >
-          <canvas ref={canvasRef} className="block h-full w-full" />
+          <canvas ref={canvasRef} />
         </div>
-        <div className="w-20 shrink-0 text-right font-mono text-sm tabular-nums text-gray-600">
-          {formatTime(time)} / {formatTime(duration || audioBuffer.duration)}
-        </div>
+        <div className="time-display">{formatTime(time)} / {formatTime(totalDuration)}</div>
       </div>
     </div>
-  )
-}
-
-function PlayIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M8 5.14v13.72c0 .8.87 1.3 1.56.88l10.54-6.86a1.04 1.04 0 0 0 0-1.76L9.56 4.26A1.04 1.04 0 0 0 8 5.14z" />
-    </svg>
-  )
-}
-
-function PauseIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M7 5h4v14H7zM13 5h4v14h-4z" />
-    </svg>
   )
 }
 
@@ -142,14 +134,14 @@ function audioBufferToWavBlob(buffer: AudioBuffer): Blob {
 }
 
 function encodeWav(buffer: AudioBuffer): ArrayBuffer {
-  const numChannels = Math.min(buffer.numberOfChannels, 2)
+  const channelsCount = Math.min(buffer.numberOfChannels, 2)
   const sampleRate = buffer.sampleRate
-  const blockAlign = numChannels * 2
+  const blockAlign = channelsCount * 2
   const dataLength = buffer.length * blockAlign
-  const out = new ArrayBuffer(44 + dataLength)
-  const view = new DataView(out)
+  const output = new ArrayBuffer(44 + dataLength)
+  const view = new DataView(output)
   const writeString = (offset: number, text: string) => {
-    for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i))
+    for (let index = 0; index < text.length; index++) view.setUint8(offset + index, text.charCodeAt(index))
   }
   writeString(0, 'RIFF')
   view.setUint32(4, 36 + dataLength, true)
@@ -157,7 +149,7 @@ function encodeWav(buffer: AudioBuffer): ArrayBuffer {
   writeString(12, 'fmt ')
   view.setUint32(16, 16, true)
   view.setUint16(20, 1, true)
-  view.setUint16(22, numChannels, true)
+  view.setUint16(22, channelsCount, true)
   view.setUint32(24, sampleRate, true)
   view.setUint32(28, sampleRate * blockAlign, true)
   view.setUint16(32, blockAlign, true)
@@ -165,14 +157,14 @@ function encodeWav(buffer: AudioBuffer): ArrayBuffer {
   writeString(36, 'data')
   view.setUint32(40, dataLength, true)
   const channels: Float32Array[] = []
-  for (let c = 0; c < numChannels; c++) channels.push(buffer.getChannelData(c))
+  for (let channel = 0; channel < channelsCount; channel++) channels.push(buffer.getChannelData(channel))
   let offset = 44
-  for (let i = 0; i < buffer.length; i++) {
-    for (let c = 0; c < numChannels; c++) {
-      const sample = Math.max(-1, Math.min(1, channels[c][i]))
+  for (let sampleIndex = 0; sampleIndex < buffer.length; sampleIndex++) {
+    for (let channel = 0; channel < channelsCount; channel++) {
+      const sample = Math.max(-1, Math.min(1, channels[channel][sampleIndex]))
       view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true)
       offset += 2
     }
   }
-  return out
+  return output
 }

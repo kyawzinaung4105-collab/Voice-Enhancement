@@ -9,89 +9,78 @@ interface Props {
   disabled?: boolean
 }
 
-const db = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`
+const db = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(1)} dB`
 
 export default function SettingsPanel({ settings, onChange, disabled = false }: Props) {
-  const isDefault = useMemo(
-    () => JSON.stringify(settings) === JSON.stringify(defaultSettings),
-    [settings],
-  )
+  const isDefault = useMemo(() => JSON.stringify(settings) === JSON.stringify(defaultSettings), [settings])
 
   return (
-    <div className={disabled ? 'pointer-events-none opacity-50' : ''}>
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-gray-900">အသံ ညှိခြင်း</h2>
-        <button
-          onClick={() => onChange(defaultSettings)}
-          disabled={isDefault}
-          className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-gray-500 transition hover:bg-gray-100 hover:text-gray-700 disabled:opacity-30 disabled:hover:bg-transparent"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          မူလအတိုင်း
-        </button>
-      </div>
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+    <div className={`settings-panel${disabled ? ' is-disabled' : ''}`}>
+      <div className="settings-grid">
         <Slider
-          label="ဆော့ဆွ် သံ ဖြတ်ခြင်း"
-          hint="အနိမ့်ဟော်၊ ဒိုးသံနဲ့ မလိုအပ်တဲ့ တုန်ခါသံများ ဖယ်ရှားပေးသည်"
+          label="အနိမ့်ကြိမ်နှုန်း စစ်ထုတ်မှု"
+          hint="လေတိုက်သံနှင့် တုန်ခါသံကဲ့သို့ နိမ့်သောအသံများကို လျှော့ချပေးသည်"
           value={settings.highPassHz}
           min={40}
           max={200}
           step={5}
-          format={(v) => `${v} Hz`}
-          onChange={(v) => onChange({ highPassHz: v })}
+          format={(value) => `${value} Hz`}
+          onChange={(value) => onChange({ highPassHz: value })}
         />
         <Slider
-          label="နောက်ခံ ဆော့ဆွ် လျှော့ခြင်း"
-          hint="စကားမပြောချိန်မှာ နောက်ခံတိုးတိုးသံကို တိတ်သွားအောင် လုပ်ပေးသည်"
+          label="နောက်ခံဆူညံသံ လျှော့ချမှု"
+          hint="စကားပြောချိန်မဟုတ်သော နောက်ခံအသံကို လျှော့ချပေးသည်"
           value={settings.gateAmount}
           min={0}
           max={1}
           step={0.05}
-          format={(v) => `${Math.round(v * 100)}%`}
-          onChange={(v) => onChange({ gateAmount: v })}
+          format={(value) => `${Math.round(value * 100)}%`}
+          onChange={(value) => onChange({ gateAmount: value })}
         />
         <Slider
-          label="ကြည်လင်မှု"
-          hint="အသံကို ထင်ရှားပြီး လူးလူးလားလား ဖြစ်စေသည်"
+          label="စကားသံ ကြည်လင်မှု"
+          hint="စကားသံကို ပိုမိုထင်ရှားစေသည်"
           value={settings.clarity}
           min={0}
           max={1}
           step={0.05}
-          format={(v) => `${Math.round(v * 100)}%`}
-          onChange={(v) => onChange({ clarity: v })}
+          format={(value) => `${Math.round(value * 100)}%`}
+          onChange={(value) => onChange({ clarity: value })}
         />
         <Slider
-          label="လင်းလက်မှု"
-          hint="အသံကို လတ်လတ်လတ်လတ်၊ အလင်းရောင်လို ကြည်လင်စေသည်"
+          label="အသံတောက်ပမှု"
+          hint="အသံ၏ အမြင့်ပိုင်းကို ပိုမိုကြည်လင်စေသည်"
           value={settings.brightness}
           min={-1}
           max={1}
           step={0.05}
-          format={(v) => `${Math.round(v * 100)}%`}
-          onChange={(v) => onChange({ brightness: v })}
+          format={(value) => `${Math.round(value * 100)}%`}
+          onChange={(value) => onChange({ brightness: value })}
         />
         <Slider
-          label="ချောမွေ့အောင် လုပ်ခြင်း"
-          hint="အသံချဲ့သံ၊ ကွဲသံများကို ပြေပြစ်ချောမွေ့စေသည်"
+          label="အသံအတိုးအကျယ် ညှိခြင်း"
+          hint="အသံကျယ်နှင့် တိုးသောအပိုင်းများကို မျှတစေသည်"
           value={settings.compression}
           min={0}
           max={1}
           step={0.05}
-          format={(v) => `${Math.round(v * 100)}%`}
-          onChange={(v) => onChange({ compression: v })}
+          format={(value) => `${Math.round(value * 100)}%`}
+          onChange={(value) => onChange({ compression: value })}
         />
         <Slider
-          label="အထွက် အသံအရွယ်"
-          hint="အသံဖိုင် အနှံ့ အသံအရွယ်ကို ညီညာစေသည်"
+          label="အမြင့်ဆုံးအသံအဆင့်"
+          hint="ထွက်လာမည့်အသံ၏ အမြင့်ဆုံးအသံအဆင့်ကို သတ်မှတ်သည်"
           value={settings.targetDb}
           min={-6}
           max={0}
           step={0.5}
           format={db}
-          onChange={(v) => onChange({ targetDb: v })}
+          onChange={(value) => onChange({ targetDb: value })}
         />
       </div>
+      <button className="settings-reset" type="button" onClick={() => onChange(defaultSettings)} disabled={isDefault || disabled}>
+        <RotateCcw size={14} /> မူလတန်ဖိုးများသို့ ပြန်ထားရန်
+      </button>
     </div>
   )
 }

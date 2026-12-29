@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Download, Loader2, AudioWaveform, Info } from 'lucide-react'
+import { AudioLines, AudioWaveform, Check, Download, FileAudio, Info, Loader2, RotateCcw, ShieldCheck, Sparkles } from 'lucide-react'
 import FileUpload from './components/FileUpload'
 import AudioPlayer from './components/AudioPlayer'
 import SettingsPanel from './components/SettingsPanel'
@@ -14,6 +14,12 @@ import {
 
 type Phase = 'empty' | 'decoding' | 'ready' | 'processing'
 
+function durationLabel(seconds: number) {
+  const minutes = Math.floor(seconds / 60)
+  const remaining = String(Math.floor(seconds % 60)).padStart(2, '0')
+  return `${minutes}:${remaining}`
+}
+
 export default function App() {
   const [phase, setPhase] = useState<Phase>('empty')
   const [error, setError] = useState<string | null>(null)
@@ -26,205 +32,184 @@ export default function App() {
   const urlRef = useRef<string | null>(null)
   const debounceRef = useRef<number | null>(null)
 
-  const originalPeaks = useMemo(
-    () => (original ? extractPeaks(original, 220) : null),
-    [original],
-  )
-  const enhancedPeaks = useMemo(
-    () => (enhanced ? extractPeaks(enhanced, 220) : null),
-    [enhanced],
-  )
+  const originalPeaks = useMemo(() => original ? extractPeaks(original, 220) : null, [original])
+  const enhancedPeaks = useMemo(() => enhanced ? extractPeaks(enhanced, 220) : null, [enhanced])
 
-  useEffect(() => {
-    return () => {
-      if (urlRef.current) URL.revokeObjectURL(urlRef.current)
+  useEffect(() => () => {
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current)
+    if (debounceRef.current) window.clearTimeout(debounceRef.current)
+  }, [])
+
+  const runEnhance = useCallback(async (buffer: AudioBuffer, nextSettings: EnhanceSettings) => {
+    if (debounceRef.current) window.clearTimeout(debounceRef.current)
+    setBusy(true)
+    debounceRef.current = window.setTimeout(async () => {
+      try {
+        const result = await enhanceAudio(buffer, nextSettings)
+        setEnhanced(result)
+        setError(null)
+      } catch (cause) {
+        console.error(cause)
+        setError('အသံပြင်ဆင်ရာတွင် အမှားဖြစ်နေပါသည်။ ထပ်မံကြိုးစားပါ။')
+      } finally {
+        setBusy(false)
+      }
+    }, 220)
+  }, [])
+
+  const handleFile = useCallback(async (file: File) => {
+    setError(null)
+    setPhase('decoding')
+    setFileName(file.name)
+    setOriginal(null)
+    setEnhanced(null)
+    try {
+      const buffer = await decodeFile(file)
+      setOriginal(buffer)
+      setSettings(defaultSettings)
+      setPhase('processing')
+      setBusy(true)
+      const result = await enhanceAudio(buffer, defaultSettings)
+      setEnhanced(result)
+      setCompare('enhanced')
+      setPhase('ready')
+    } catch (cause) {
+      console.error(cause)
+      setError('ဒီအသံဖိုင်ကို ဖွင့်မရပါ။ MP3 သို့မဟုတ် WAV ဖိုင်ဖြင့် ထပ်စမ်းကြည့်ပါ။')
+      setPhase('empty')
+    } finally {
+      setBusy(false)
     }
   }, [])
 
-  const runEnhance = useCallback(async (buffer: AudioBuffer, s: EnhanceSettings) => {
-    if (debounceRef.current) window.clearTimeout(debounceRef.current)
-    debounceRef.current = window.setTimeout(async () => {
-      setBusy(true)
-      try {
-        const result = await enhanceAudio(buffer, s)
-        setEnhanced(result)
-      } catch (e) {
-        console.error(e)
-        setError('အသံ ပြင်ဆင်ရာမှာ အမှားအယွင်း ဖြစ်ပွားသည်။ ထပ်စမ်းကြည့်ပါ။')
-      } finally {
-        setBusy(false)
-      }
-    }, 250)
-  }, [])
-
-  const handleFile = useCallback(
-    async (file: File) => {
-      setError(null)
-      setPhase('decoding')
-      try {
-        const buffer = await decodeFile(file)
-        setFileName(file.name)
-        setOriginal(buffer)
-        setSettings(defaultSettings)
-        setPhase('processing')
-        setBusy(true)
-        const result = await enhanceAudio(buffer, defaultSettings)
-        setEnhanced(result)
-        setCompare('enhanced')
-        setPhase('ready')
-      } catch (e) {
-        console.error(e)
-        setError('ဤဖိုင်ကို ဖွင့်လို့မရပါ။ အသံဖိုင်ဖြစ်မဖြစ် ပြန်စစ်ကြည့်ပါ။')
-        setPhase('empty')
-      } finally {
-        setBusy(false)
-      }
-    },
-    [],
-  )
-
-  const handleSettingsChange = useCallback(
-    (patch: Partial<EnhanceSettings>) => {
-      if (!original) return
-      const next = { ...settings, ...patch }
-      setSettings(next)
-      runEnhance(original, next)
-    },
-    [original, settings, runEnhance],
-  )
+  const handleSettingsChange = useCallback((patch: Partial<EnhanceSettings>) => {
+    if (!original) return
+    const next = { ...settings, ...patch }
+    setSettings(next)
+    setError(null)
+    runEnhance(original, next)
+  }, [original, settings, runEnhance])
 
   const handleDownload = useCallback(() => {
-    if (!enhanced) return
+    if (!enhanced || busy) return
     if (urlRef.current) URL.revokeObjectURL(urlRef.current)
     const blob = audioBufferToWav(enhanced)
     const url = URL.createObjectURL(blob)
     urlRef.current = url
     const base = fileName.replace(/\.[^.]+$/, '') || 'audio'
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${base}-enhanced.wav`
-    a.click()
-  }, [enhanced, fileName])
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `${base}-enhanced.wav`
+    anchor.click()
+  }, [enhanced, busy, fileName])
 
   const reset = useCallback(() => {
+    if (debounceRef.current) window.clearTimeout(debounceRef.current)
     setOriginal(null)
     setEnhanced(null)
     setFileName('')
     setError(null)
+    setBusy(false)
     setPhase('empty')
     setCompare('enhanced')
   }, [])
 
   const activePeaks = compare === 'enhanced' && enhancedPeaks ? enhancedPeaks : originalPeaks
+  const isReady = (phase === 'ready' || (phase === 'processing' && Boolean(enhanced))) && Boolean(original && enhanced)
 
   return (
-    <div className="min-h-screen bg-gray-50 text-gray-900">
-      <header className="border-b border-gray-200 bg-white">
-        <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-4">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-white">
-            <AudioWaveform className="h-5 w-5" />
+    <div className="site-shell">
+      <header className="topbar">
+        <div className="topbar-inner">
+          <div className="brand">
+            <div className="brand-mark"><AudioWaveform size={22} strokeWidth={2.2} /></div>
+            <div className="brand-copy"><strong>Audio Enhancer</strong><span>အသံပြင်ဆင်ရေးစတူဒီယို</span></div>
           </div>
-          <div>
-            <h1 className="text-lg font-bold leading-tight">Audio Enhancer</h1>
-            <p className="text-xs text-gray-500">အသံကို studio အောင့်အောင့် ကြည်လင်စေပါ</p>
-          </div>
+          <div className="privacy-pill"><span className="privacy-dot" /><ShieldCheck size={16} /> သင့်စက်ပေါ်တွင်သာ လုပ်ဆောင်သည်</div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-4 py-8">
-        {error && (
-          <div className="mb-6 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            <Info className="mt-0.5 h-4 w-4 shrink-0" />
-            {error}
+      <main className="workspace">
+        <section className="intro">
+          <div className="intro-kicker"><Sparkles size={15} /> အသံအရည်အသွေး ပြင်ဆင်ရေး</div>
+          <h1 className="intro-title">အသံကို ပိုမိုကြည်လင်ပြတ်သားအောင်</h1>
+          <p className="intro-description">အသံဖိုင်တင်ပြီး နားထောင်ကြည့်ပါ။ လိုသလို ညှိပြီး ပြီးဆုံးပါက WAV ဖိုင်အဖြစ် သိမ်းပါ။</p>
+        </section>
+
+        {error && <div className="error-banner" role="alert"><Info size={18} /><span>{error}</span></div>}
+
+        {phase === 'empty' && (
+          <div className="upload-layout">
+            <section className="surface-card upload-card">
+              <div className="card-heading"><span className="number-badge">၁</span><div><h2>အသံဖိုင်တင်ပါ</h2><p>ပြင်ဆင်လိုသော အသံဖိုင်ကို ရွေးချယ်ပါ</p></div></div>
+              <FileUpload onFileSelected={handleFile} />
+              <div className="privacy-note"><ShieldCheck size={17} /><span>အသံဖိုင်ကို အင်တာနက်သို့ မပို့ဘဲ သင့်စက်ပေါ်တွင်သာ ပြင်ဆင်ပါသည်။</span></div>
+            </section>
+            <aside className="feature-card">
+              <div className="feature-label"><AudioLines size={16} /> အသုံးပြုပုံ</div>
+              <h2 className="feature-title">ရိုးရှင်းသော အသံပြင်ဆင်မှု</h2>
+              <ul className="feature-list">
+                <li><span className="feature-check"><Check size={14} /></span> အသံကို တင်ပြီး ချက်ချင်းနားထောင်နိုင်သည်</li>
+                <li><span className="feature-check"><Check size={14} /></span> မူရင်းနှင့် ပြင်ပြီးအသံကို နှိုင်းယှဉ်နိုင်သည်</li>
+                <li><span className="feature-check"><Check size={14} /></span> အသံချိန်ညှိမှုများကို ကိုယ်တိုင်ထိန်းချုပ်နိုင်သည်</li>
+                <li><span className="feature-check"><Check size={14} /></span> ပြီးဆုံးသောအသံကို WAV အဖြစ် သိမ်းနိုင်သည်</li>
+              </ul>
+              <div className="feature-footer"><span className="feature-pulse" /> အခမဲ့ · အကောင့်ဝင်ရန်မလို</div>
+            </aside>
           </div>
         )}
 
-        {phase === 'empty' && <FileUpload onFileSelected={handleFile} />}
-
-        {phase === 'decoding' && (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-gray-200 bg-white px-6 py-16 text-center">
-            <Loader2 className="mb-4 h-8 w-8 animate-spin text-emerald-600" />
-            <p className="font-medium text-gray-800">ဖိုင်ကို ဖွင့်နေပါသည်…</p>
-          </div>
+        {(phase === 'decoding' || (phase === 'processing' && !enhanced)) && (
+          <section className="surface-card loading-card" role="status" aria-live="polite">
+            <div className="loading-orbit"><Loader2 size={26} /></div>
+            <h2 className="loading-title">{phase === 'decoding' ? 'အသံဖိုင်ကို ဖွင့်နေပါသည်' : 'အသံကို ပြင်ဆင်နေပါသည်'}</h2>
+            <p className="loading-copy">အသံဖိုင်အရှည်ပေါ်မူတည်ပြီး အချိန်အနည်းငယ် ကြာနိုင်ပါသည်။</p>
+          </section>
         )}
 
-        {phase === 'processing' && !enhanced && (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-gray-200 bg-white px-6 py-16 text-center">
-            <Loader2 className="mb-4 h-8 w-8 animate-spin text-emerald-600" />
-            <p className="font-medium text-gray-800">အသံကို သန့်စင်နေပါသည်…</p>
-            <p className="mt-1 text-sm text-gray-500">ဖိုင်အရှည်ပေါ်မူတည်ပြီး ခဏကြာနိုင်ပါသည်</p>
-          </div>
-        )}
-
-        {(phase === 'ready' || (phase === 'processing' && enhanced)) && original && enhanced && (
-          <div className="space-y-6">
-            <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-gray-900">{fileName}</p>
-                  <p className="text-xs text-gray-500">
-                    {Math.round(original.duration / 60)}:{String(Math.floor(original.duration % 60)).padStart(2, '0')} ·{' '}
-                    {original.sampleRate} Hz · {original.numberOfChannels === 1 ? 'Mono' : 'Stereo'}
-                  </p>
+        {isReady && original && enhanced && (
+          <div className="editor-layout">
+            <section className="surface-card audio-card">
+              <div className="audio-heading">
+                <div className="file-information">
+                  <div className="file-type"><FileAudio size={18} /></div>
+                  <div className="file-details">
+                    <span className="file-eyebrow">ရွေးထားသောအသံ</span>
+                    <h2 className="file-title" title={fileName}>{fileName}</h2>
+                    <div className="file-stats"><span>{durationLabel(original.duration)}</span><i /> <span>{(original.sampleRate / 1000).toFixed(1)} kHz</span><i /> <span>{original.numberOfChannels === 1 ? 'မိုနို' : 'စတီရီယို'}</span></div>
+                  </div>
                 </div>
-                <button
-                  onClick={reset}
-                  className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-600 transition hover:bg-gray-50"
-                >
-                  ဖိုင်အသစ် တင်မည်
-                </button>
+                <div className="editor-actions">
+                  {busy && <span className="status-chip"><Loader2 size={14} /> ပြင်ဆင်နေသည်</span>}
+                  <button className="reset-button" type="button" onClick={reset}><RotateCcw size={15} /> ဖိုင်အသစ်</button>
+                </div>
               </div>
 
-              <div className="mb-3 flex items-center gap-1 rounded-xl bg-gray-100 p-1">
-                {(['enhanced', 'original'] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    onClick={() => setCompare(mode)}
-                    disabled={mode === 'enhanced' ? false : !originalPeaks}
-                    className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium transition ${
-                      compare === mode
-                        ? 'bg-white text-gray-900 shadow-sm'
-                        : 'text-gray-500 hover:text-gray-700'
-                    }`}
-                  >
-                    {mode === 'enhanced' ? 'ပြင်ပြီးသံ' : 'မူလအသံ'}
-                  </button>
-                ))}
+              <div className="compare-control" role="tablist" aria-label="မူရင်းနှင့် ပြင်ပြီးအသံ နှိုင်းယှဉ်ရန်">
+                <button type="button" role="tab" aria-selected={compare === 'enhanced'} className={`compare-tab ${compare === 'enhanced' ? 'selected' : ''}`} onClick={() => setCompare('enhanced')}>ပြင်ပြီးအသံ</button>
+                <button type="button" role="tab" aria-selected={compare === 'original'} className={`compare-tab ${compare === 'original' ? 'selected' : ''}`} onClick={() => setCompare('original')}>မူရင်းအသံ</button>
               </div>
 
-              {activePeaks && (
-                <AudioPlayer
-                  key={compare}
-                  audioBuffer={compare === 'enhanced' ? enhanced : original!}
-                  peaks={activePeaks}
-                />
-              )}
-            </div>
+              <div className="player-container">
+                {activePeaks && <AudioPlayer key={compare} audioBuffer={compare === 'enhanced' ? enhanced : original} peaks={activePeaks} />}
+              </div>
+              <div className="player-caption"><span className={`caption-dot ${compare}`} />{compare === 'enhanced' ? 'ပြင်ပြီးအသံကို နားထောင်နေသည်' : 'မူရင်းအသံကို နားထောင်နေသည်'}</div>
+            </section>
 
-            <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-              <SettingsPanel settings={settings} onChange={handleSettingsChange} />
-              {busy && (
-                <p className="mt-4 flex items-center gap-2 text-sm text-emerald-700">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  ပြင်ဆင်နေပါသည်…
-                </p>
-              )}
-            </div>
+            <aside className="controls-column">
+              <section className="surface-card settings-card">
+                <div className="settings-card-header">
+                  <div className="settings-mark"><AudioLines size={19} /></div>
+                  <div><h2 className="settings-heading">အသံချိန်ညှိမှု</h2><p className="settings-description">တန်ဖိုးများကို ပြောင်းပြီး ရလဒ်ကို နားထောင်ပါ</p></div>
+                </div>
+                <SettingsPanel settings={settings} onChange={handleSettingsChange} />
+              </section>
 
-            <div className="flex justify-center">
-              <button
-                onClick={handleDownload}
-                disabled={busy}
-                className="flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {busy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Download className="h-4 w-4" />
-                )}
-                {busy ? 'ပြင်ဆင်နေသည်…' : 'ပြင်ပြီးသံကို ဒေါင်းလုပ်လုပ်မည် (WAV)'}
-              </button>
-            </div>
+              <section className="export-card">
+                <div className="export-copy"><span className="export-kicker">အဆင်သင့်ဖြစ်ပြီလား</span><strong>အသံဖိုင်ကို သိမ်းဆည်းပါ</strong><span>WAV · 16-bit PCM</span></div>
+                <button className="download-button" type="button" onClick={handleDownload} disabled={busy}><Download size={18} /> ဒေါင်းလုဒ်</button>
+              </section>
+            </aside>
           </div>
         )}
       </main>
