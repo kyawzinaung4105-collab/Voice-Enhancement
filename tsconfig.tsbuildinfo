@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/main.tsx","./src/audio/processor.ts","./src/components/AudioPlayer.tsx","./src/components/FileUpload.tsx","./src/components/SettingsPanel.tsx","./src/components/Slider.tsx","./vite.config.ts"],"checkPending":true,"version":"5.9.3"}
